@@ -8,6 +8,21 @@ with what to do about it, because two repositories depend on this one -- see the
 table in CLAUDE.md -- and the first they knew of the last rename was an
 ImportError.
 
+## Unreleased
+
+### Fixed
+
+- **A run column of digits is read as the names it holds** (#153). Read from a
+  delimited file, a run named only with digits came back as a number, so runs
+  named `01`, `1` and `1.0` became the one run `1.0`, and `10` the integer 10.
+  The columns that name a run -- `Run`, and whichever a format renames to it:
+  MaxQuant's `Raw file` and `Experiment`, JMod's `file_name`, FragPipe's
+  `Spectrum File`, Spectronaut's `R.FileName` -- are read again as text where
+  the parser read them as numbers, under either set of names. A file whose runs
+  are named with words is read once, as before. **A consumer** that turned such
+  a column back into text itself gets the names as the file wrote them now, with
+  their leading zeros.
+
 ## v0.17.0
 
 ### Changed

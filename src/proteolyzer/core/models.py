@@ -392,6 +392,23 @@ class Data(BaseModel):
 
     @computed_field
     @cached_property
+    def run_cols(self) -> frozenset[str]:
+        """Columns that name a run, which are text whatever they look like.
+
+        ``Run`` and every column the format renames to it, named as the file
+        names them and not conditioned on ``rename``, as :attr:`numeric_cols`
+        are: a run named ``01`` is not the run named ``1`` under either name.
+        """
+        mapping = getattr(
+            getattr(CONFIG, self.input_type, None), "COLS_RENAME_MAPPING", {}
+        )
+        return frozenset(
+            {"Run"}
+            | {name for name, canonical in mapping.items() if canonical == "Run"}
+        )
+
+    @computed_field
+    @cached_property
     def built_cols(self) -> dict:
         """Canonical columns to build after the rename, and what out of.
 

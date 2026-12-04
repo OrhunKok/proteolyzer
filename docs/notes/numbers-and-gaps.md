@@ -61,6 +61,29 @@ Applied before the rename, on the file's own names, so it reaches a caller readi
 with `rename=False` — a q-value that cannot be compared to a float is no more use
 under one name than another.
 
+## A run's name is text
+
+A run is named after its raw file, and a raw file can be named with digits alone.
+Read with the parser's type inference, a run column of such names came back as
+numbers: `01`, `1` and `1.0` as the one run `1.0`, and `2` and `10` as integers
+(#153). The damage is in the names themselves, unlike `FG.XICDBID`, whose values
+survive being read as integers, which is why the run is read as text and that
+column is not.
+
+Which columns name the run is already said once, by the rename mapping: `Run`, and
+every column a format renames to it. `Data.run_cols` reads it from there, under
+the file's own names, so a caller reading with `rename=False` gets the names too.
+
+The first read is not asked for text, because that is not enough on every pandas
+this package runs on. `dtype={"Run": str}` reaches pyarrow's own column types on
+pandas 3.1, which then reads `01`, `1` and `1.0` as written. pandas 2.3's pyarrow
+engine infers the type first and casts after, so the same call returns `1.0`,
+`1.0` and `1.0`; `string[pyarrow]` and an `ArrowDtype` of strings returned `1`,
+`1` and `1`. So the file is read as before, and a run column that came back as
+numbers is read again, alone, by the stock parser with `dtype=str`. A file whose
+runs are named with words is read once. A spreadsheet is not covered: a cell
+Excel stores as a number has no text to recover.
+
 ## pandas loses digits
 
 This one reaches further than the columns being retyped:

@@ -248,6 +248,10 @@ class DataLoader(Logged):
         return self.file.boolean_cols
 
     @property
+    def run_cols(self) -> frozenset[str]:
+        return self.file.run_cols
+
+    @property
     def cols_subset(self):
         return self.file.cols_subset
 
@@ -426,10 +430,49 @@ class DataLoader(Logged):
             df = pd.read_csv(self.source, delimiter=delimiter, nrows=0)
             cols_to_load = self._cols_to_load(df.columns)
             self._rewind()
-            return self._read_delimited(delimiter, cols_to_load)
+            body = self._read_delimited(delimiter, cols_to_load)
+            return self._runs_as_written(body, delimiter)
         except Exception as e:
             self.logger.error(f"Error loading CSV: {self.source}, {e}")
             raise
+
+    def _runs_as_written(self, df: pd.DataFrame, delimiter: str) -> pd.DataFrame:
+        """Read again, as text, a column naming the run that was read as numbers.
+
+        A parser infers a column's type from what it holds, so runs named only
+        with digits came back as numbers: ``01``, ``1`` and ``1.0`` as one run.
+        Only such a column is read again, so a file of runs named with words is
+        read once. Asking the first read for text does not do it on every
+        pandas; see ``docs/notes/numbers-and-gaps.md``.
+        """
+        numeric = [
+            col for col in df.columns if col in self.run_cols and not is_text(df[col])
+        ]
+        if not numeric:
+            return df
+
+        self._rewind()
+        written = pd.read_csv(
+            self.source,
+            delimiter=delimiter,
+            usecols=numeric,
+            dtype=str,
+            na_values=GAP_TEXT,
+            keep_default_na=False,
+        )
+        if len(written) != len(df):
+            self.logger.warning(
+                f"Left {numeric} as numbers: read again as text, they had "
+                f"{len(written):,} rows against {len(df):,}."
+            )
+            return df
+
+        for col in numeric:
+            df[col] = written[col].to_numpy()
+        self.logger.info(
+            f"Read {numeric} again as text: they name runs, and were read as numbers."
+        )
+        return df
 
     def _read_delimited(self, delimiter: str, cols_to_load: list) -> pd.DataFrame:
         """Read the body, preferring pyarrow's multithreaded CSV reader.
