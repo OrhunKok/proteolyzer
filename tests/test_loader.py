@@ -848,9 +848,8 @@ def test_an_all_digit_identifier_is_a_number_from_text_and_a_string_from_parquet
     integer from it and parquet hands back what it stored. Its *values* survive
     either way -- there are no leading zeros in it to lose -- so this is a dtype
     to know about rather than damage, and it is not one of the names the schema
-    maps. Naming it in a list of columns-that-are-text-whatever-they-look-like
-    would be a second list to keep true for this one column; if a second turns
-    up, that is the point to write it.
+    maps. A run's name is read as text whatever it looks like (`Data.run_cols`),
+    because there a number loses the name: 01 and 1 are two runs.
     """
     parquet = tmp_path / ANALYST_NAMED
     tsv = tmp_path / "GluC-30min.tsv"
@@ -863,6 +862,71 @@ def test_an_all_digit_identifier_is_a_number_from_text_and_a_string_from_parquet
     assert not pd.api.types.is_numeric_dtype(from_parquet)
     assert pd.api.types.is_integer_dtype(from_tsv)
     assert from_parquet.astype("int64").tolist() == from_tsv.tolist()
+
+
+# --- A run's name is text, whatever it looks like ------------------------------
+
+
+def test_runs_named_with_digits_keep_their_names(tmp_path):
+    """Raw files named 01.raw and 1.raw are two runs. Read with the parser's
+    inference, a run column of digits came back as numbers -- 01, 1 and 1.0 as
+    the one run 1.0, and 10 as an integer -- so the run column is read as text
+    whatever it holds, under either set of names."""
+    path = tmp_path / "report.tsv"
+    path.write_text(
+        "Run\tPrecursor.Id\tStripped.Sequence\tProtein.Group\n"
+        "01\tAAK2\tAAK\tP1\n1\tCCK2\tCCK\tP1\n1.0\tDDK2\tDDK\tP1\n10\tEEK2\tEEK\tP1\n"
+    )
+
+    for rename in (True, False):
+        frame = Data(source=path, rename=rename).load().frame
+        assert frame["Run"].tolist() == ["01", "1", "1.0", "10"]
+        assert loader.is_text(frame["Run"])
+
+
+def test_both_parsers_read_a_run_named_with_digits_as_written(tmp_path, monkeypatch):
+    """The stock parser is the fallback for a file too large for memory, and
+    reads a run's name as the fast one does."""
+    path = tmp_path / "report.tsv"
+    path.write_text("Run\tPrecursor.Id\n01\tp1\n2\tp2\n")
+
+    fast = Data(source=path, load_all_columns=True).load().frame
+    monkeypatch.setattr(loader, "_available_memory", lambda: 1024)
+    stock = Data(source=path, load_all_columns=True).load().frame
+
+    assert fast["Run"].tolist() == stock["Run"].tolist() == ["01", "2"]
+
+
+def test_the_column_a_format_renames_to_run_is_text_too(tmp_path):
+    """MaxQuant's evidence names the run Experiment, and the file's own name
+    is the one read as text, so a caller keeping it gets the run as written."""
+    path = tmp_path / "evidence.txt"
+    path.write_text(
+        "Experiment\tSequence\tCharge\tIntensity\n01\tAAAK\t2\t10\n1\tBBBR\t3\t20\n"
+    )
+
+    assert Data(source=path).load().frame["Run"].tolist() == ["01", "1"]
+    kept = Data(source=path, rename=False).load().frame
+    assert kept["Experiment"].tolist() == ["01", "1"]
+
+
+def test_a_stream_is_read_again_for_the_names_of_its_runs():
+    """An upload arrives as a stream, which has to be rewound to be read again."""
+    buffer = io.BytesIO(b"Run\tPrecursor.Id\n01\tp1\n1\tp2\n")
+    buffer.name = "report.tsv"
+
+    assert Data(source=buffer).load().frame["Run"].tolist() == ["01", "1"]
+
+
+def test_runs_named_with_words_are_read_once(tmp_path, caplog):
+    """Only a run column the parser read as numbers is read again."""
+    path = tmp_path / "report.tsv"
+    path.write_text("Run\tPrecursor.Id\nrun_a\tp1\nrun_b\tp2\n")
+
+    frame = Data(source=path).load().frame
+
+    assert frame["Run"].tolist() == ["run_a", "run_b"]
+    assert "again as text" not in caplog.text
 
 
 # --- A renamed file is still the file it was -----------------------------------

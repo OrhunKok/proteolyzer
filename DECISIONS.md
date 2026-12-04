@@ -40,6 +40,13 @@ null one explicit set of artefacts and no words, and the two serializations agre
 about which cells are empty. What is in that set and what it cost is in
 [docs/notes/numbers-and-gaps.md](docs/notes/numbers-and-gaps.md).
 
+**A run's name is text, whatever it looks like.** A run named `01` is not the run
+named `1`, and a parser that infers types reads both as the number 1. The columns
+that name a run are `Run` and whichever a format renames to it, so the rename
+mapping is the one place that says so, and a delimited read reads such a column
+again as text where it came back as numbers. Why again, and not asked for as text
+the first time, is in [docs/notes/numbers-and-gaps.md](docs/notes/numbers-and-gaps.md).
+
 **A number written as text is parsed by Arrow, not by pandas.** Quicker, and the
 more accurate of the two: pandas' float parser truncates at about sixteen
 significant digits, which also made the stock CSV fallback disagree with the fast
