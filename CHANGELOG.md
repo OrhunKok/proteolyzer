@@ -8,6 +8,25 @@ with what to do about it, because two repositories depend on this one -- see the
 table in CLAUDE.md -- and the first they knew of the last rename was an
 ImportError.
 
+## v0.19.0
+
+### Added
+
+- **Comet and Sage are read.** `Config().Comet` describes Comet's tab-separated
+  `.txt`, one file a run, recognised by its columns since Comet names it after
+  the run; the line Comet writes before the header (`CometVersion` ...) is
+  skipped by the peek and by the reader, wherever a block names such a line in
+  `PREAMBLE`. `Config().Sage` describes `results.sage` and `lfq`, as text and as
+  parquet. Both rename onto the canonical names: Sage's `filename` is `Run`, its
+  `spectrum_q` `Q.Value`; Comet writes no column naming the run.
+
+### Fixed
+
+- **A parquet with a nested column is read.** The columns asked for were the
+  Parquet schema's leaves, so a list column (Sage's `reporter_ion_intensity`)
+  was asked for as `element`, which no column is called, and the read failed.
+  They are the top-level columns now, as the peek already took them.
+
 ## v0.18.0
 
 ### Fixed

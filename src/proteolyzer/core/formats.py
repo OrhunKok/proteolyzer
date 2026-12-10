@@ -261,6 +261,113 @@ class FragPipe:
     EXCLUDE_CAT_CONVERSION: set[str] = field(default_factory=lambda: {"Spectrum"})
 
 
+@dataclass(frozen=True)
+class Comet:
+    """Comet's tab-separated text output: one file a run, a row a peptide-spectrum match.
+
+    Comet names the file after the run it searched (``<run>.txt``), so there is
+    no name to list, and the table is recognised by its columns. Its first line
+    is not the header: it is ``CometVersion``, the run's path, the time and the
+    database, tab-separated (:attr:`PREAMBLE`), and the header is the second line.
+    The run is named only on that line and in the file's name; no column names
+    it. See ``docs/notes/recognising-a-format.md``.
+    """
+
+    #: None: the file is named after the run.
+    FILES: list[str] = field(default_factory=list)
+    FILE_EXTENSIONS: list[str] = field(default_factory=lambda: [".txt"])
+    #: What the line before the header begins with.
+    PREAMBLE: str = "CometVersion"
+    #: Comet's scores and its counts of the fragment ions matched. `scan`,
+    #: `charge` and `protein` are left out, being too plain to be Comet's alone.
+    COLUMN_SIGNATURE: frozenset[str] = field(
+        default_factory=lambda: frozenset(
+            {
+                "exp_neutral_mass",
+                "calc_neutral_mass",
+                "e-value",
+                "xcorr",
+                "delta_cn",
+                "sp_score",
+                "ions_matched",
+                "ions_total",
+                "plain_peptide",
+                "modified_peptide",
+                "sp_rank",
+                "retention_time_sec",
+            }
+        )
+    )
+    COLS_RENAME_MAPPING: dict[str, str] = field(
+        default_factory=lambda: {
+            "modified_peptide": "Precursor.Id",
+            "plain_peptide": "Stripped.Sequence",
+            "charge": "Precursor.Charge",
+            "retention_time_sec": "RT",
+            "protein": "Protein.Group",
+        }
+    )
+    EXCLUDE_CAT_CONVERSION: set[str] = field(default_factory=set)
+
+
+@dataclass(frozen=True)
+class Sage:
+    """Sage's output: ``results.sage``, a row a peptide-spectrum match of every
+    file searched, decoys among them, and ``lfq``, a row a precursor (or a
+    peptide, where Sage combined its charge states) and a column of its
+    intensity a file. Each as tab-separated text, or as parquet where Sage was
+    run with ``--parquet``.
+    """
+
+    FILES: list[str] = field(default_factory=lambda: ["results.sage", "lfq"])
+    FILE_EXTENSIONS: list[str] = field(default_factory=lambda: [".tsv", ".parquet"])
+    #: Sage's scores and q-values for `results.sage`, and for `lfq` the columns
+    #: no other engine writes: `spectral_angle` and `q_value` in the text, where
+    #: a file is a column, and `stripped_peptide` and `q_value` in the parquet,
+    #: where a file is a row. `peptide`, `proteins`, `charge`, `rank` and `rt`
+    #: are left out: `rt` is JMod's and DIA-NN's as well.
+    COLUMN_SIGNATURE: frozenset[str] = field(
+        default_factory=lambda: frozenset(
+            {
+                "scannr",
+                "hyperscore",
+                "delta_next",
+                "delta_best",
+                "sage_discriminant_score",
+                "posterior_error",
+                "spectrum_q",
+                "peptide_q",
+                "protein_q",
+                "matched_peaks",
+                "longest_b",
+                "longest_y",
+                "scored_candidates",
+                "spectral_angle",
+                "q_value",
+                "stripped_peptide",
+            }
+        )
+    )
+    COLS_RENAME_MAPPING: dict[str, str] = field(
+        default_factory=lambda: {
+            "filename": "Run",
+            "peptide": "Precursor.Id",
+            "stripped_peptide": "Stripped.Sequence",
+            "charge": "Precursor.Charge",
+            "rt": "RT",
+            "proteins": "Protein.Group",
+            "peptide_len": "Peptide.Length",
+            "missed_cleavages": "Missed.Cleavages",
+            "ion_mobility": "IM",
+            "spectrum_q": "Q.Value",
+            "protein_q": "PG.Q.Value",
+            "posterior_error": "PEP",
+        }
+    )
+    #: One row a spectrum, so unique a row: categorising it costs memory.
+    EXCLUDE_CAT_CONVERSION: set[str] = field(default_factory=lambda: {"scannr"})
+
+
 #: The report's columns onto the canonical schema, spelled the way the
 #: tab-separated export spells them. The parquet export writes the same names
 #: with ``_`` for ``.``, and :class:`Spectronaut` carries both -- derived from
@@ -408,3 +515,5 @@ class Config:
     JMod: JMod = field(default_factory=JMod)
     FragPipe: FragPipe = field(default_factory=FragPipe)
     Spectronaut: Spectronaut = field(default_factory=Spectronaut)
+    Comet: Comet = field(default_factory=Comet)
+    Sage: Sage = field(default_factory=Sage)

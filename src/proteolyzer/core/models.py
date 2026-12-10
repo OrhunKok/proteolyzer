@@ -44,6 +44,39 @@ SIGNATURE_THRESHOLD: int = 2
 #: Extensions whose first line is a header, and what separates it.
 _DELIMITED: dict[str, str] = {".tsv": "\t", ".csv": ",", ".txt": "\t"}
 
+#: What the line before the header begins with, in a format that writes one
+#: (Comet's ``CometVersion``).
+_PREAMBLES: tuple[str, ...] = tuple(
+    getattr(CONFIG, name).PREAMBLE
+    for name in _ENGINES
+    if getattr(getattr(CONFIG, name), "PREAMBLE", None)
+)
+
+
+def preamble_rows(source: Any) -> int:
+    """How many lines of a delimited file come before its header: 1 where its
+    first line begins with a format's preamble (:data:`_PREAMBLES`), else 0.
+
+    A path is opened; a stream is read from its start and put back there.
+    """
+    try:
+        if isinstance(source, (str, Path)):
+            with open(source, "rb") as handle:
+                first: Any = handle.readline(4096)
+        else:
+            seek = getattr(source, "seek", None)
+            if callable(seek):
+                seek(0)
+            first = source.readline(4096)
+            if callable(seek):
+                seek(0)
+    except Exception:
+        return 0
+    if isinstance(first, bytes):
+        first = first.decode("utf-8", "replace")
+    first = first.lstrip("\ufeff")
+    return int(any(first.startswith(preamble) for preamble in _PREAMBLES))
+
 
 def _shaped(block: Any, columns: Collection[str]) -> bool:
     """Whether `columns` are the whole shape of one of `block`'s narrow tables.
@@ -241,6 +274,7 @@ class Data(BaseModel):
                     pd.read_csv(
                         cast(Any, self.source),
                         delimiter=_DELIMITED[extension],
+                        skiprows=preamble_rows(self.source),
                         nrows=0,
                     ).columns
                 )

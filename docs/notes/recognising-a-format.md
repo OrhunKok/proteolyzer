@@ -39,7 +39,7 @@ checked against each other, and four names are shared:
 
 `Charge` and `Intensity` together would have made every FragPipe `psm.tsv`
 ambiguous. That is the reason `test_every_real_table_is_claimed_by_exactly_one_format`
-walks all twelve real tables of all five engines rather than trusting that nobody
+walks every real table of every engine rather than trusting that nobody
 reached for a shared name — it is the check that catches the fifth such name when
 a sixth format arrives.
 
@@ -70,6 +70,22 @@ Either half separates this pair alone, which is the argument for requiring both.
 Requiring the whole of a small schema is what works against another engine sharing
 a name; the width is the second lock, against a frame carrying those four words
 among two hundred others.
+
+## A format without a name, and a line before the header
+
+Comet names its tab-separated output after the run it searched, `<run>.txt`, so
+its block lists no name and it is recognised by its columns alone. Its first line
+is not the header either: Comet writes `CometVersion`, the run's path, the time and
+the database there, and the header on the second line. A block says so with
+`PREAMBLE`, the text that line begins with, and both the peek and the reader skip
+a first line that begins with any block's preamble (`models.preamble_rows`). A
+Comet table saved without that line is read as it is.
+
+Sage writes `results.sage` and `lfq`, each as text or, run with `--parquet`, as
+parquet, and the two serializations of `lfq` are different tables: the text is a
+row a precursor and a column of intensities a file, the parquet a row a precursor
+a file. Its signature therefore holds `spectral_angle` and `q_value`, which the
+text has, and `stripped_peptide`, which the parquet has beside `q_value`.
 
 ## Two limits, both deliberate
 
