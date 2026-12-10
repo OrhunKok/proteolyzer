@@ -11,6 +11,7 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal
+from xml.etree import ElementTree
 
 import chardet
 import pandas as pd
@@ -277,6 +278,7 @@ class DataLoader(Logged):
             ".xls": self._load_excel,
             ".xlsx": self._load_excel,
             ".parquet": self._load_parquet,
+            ".xml": self._load_pepxml,
         }
 
         loader = load_methods.get(self.file_extension, self._load_txt)
@@ -630,6 +632,104 @@ class DataLoader(Logged):
         except Exception as e:
             self.logger.error(f"Error loading Parquet: {self.source}, {e}")
             raise
+
+    # ---------------- pepXML ----------------
+
+    def _load_pepxml(self) -> pd.DataFrame:
+        """A pepXML, a row a ``search_hit``, under the names the format's PEPXML gives its attributes and scores.
+
+        Read an element at a time and each let go of once read, so a file of any
+        size needs the memory of its rows. Besides the mapped columns:
+        ``base_name``, the run of the ``msms_run_summary`` a hit is in;
+        ``modified_peptide``, the peptide between its flanking residues with the
+        mass each variable modification adds after its residue, as Comet's text
+        writes it (``K.M[15.9949]PEPTIDE.R``), the N- and C-terminus as ``n`` and
+        ``c``; and ``protein``, every protein of the hit, comma-separated.
+        """
+        mapped = getattr(getattr(CONFIG, self.INPUT_TYPE, None), "PEPXML", None)
+        if not mapped:
+            raise ValueError(f"{self.INPUT_TYPE} describes no pepXML")
+
+        def local(tag: str) -> str:
+            return tag.rsplit("}", 1)[-1]
+
+        rows: list[dict] = []
+        run = query = None
+        for event, element in ElementTree.iterparse(
+            self.source, events=("start", "end")
+        ):
+            tag = local(element.tag)
+            if event == "start":
+                if tag == "msms_run_summary":
+                    run = element.get("base_name")
+                elif tag == "spectrum_query":
+                    query = {
+                        name: element.get(attribute)
+                        for attribute, name in mapped["query"].items()
+                    }
+                continue
+            if tag != "search_hit":
+                if tag == "spectrum_query":
+                    element.clear()
+                continue
+            row = dict(query or {}, base_name=run)
+            row.update(
+                {
+                    name: element.get(attribute)
+                    for attribute, name in mapped["hit"].items()
+                }
+            )
+            proteins, variable = [element.get("protein")], {}
+            nterm = cterm = None
+            for child in element:
+                kind = local(child.tag)
+                if kind == "search_score" and child.get("name") in mapped["score"]:
+                    row[mapped["score"][child.get("name")]] = child.get("value")
+                elif kind == "alternative_protein":
+                    proteins.append(child.get("protein"))
+                elif kind == "modification_info":
+                    nterm, cterm = (
+                        child.get("mod_nterm_mass"),
+                        child.get("mod_cterm_mass"),
+                    )
+                    for mod in child:
+                        if local(mod.tag) == "mod_aminoacid_mass" and mod.get(
+                            "variable"
+                        ):
+                            variable[int(mod.get("position"))] = float(
+                                mod.get("variable")
+                            )
+            if "protein" in mapped["hit"].values():
+                row["protein"] = ",".join(p for p in proteins if p)
+            peptide = element.get("peptide") or ""
+            written = "".join(
+                residue + (f"[{variable[index]:.4f}]" if index in variable else "")
+                for index, residue in enumerate(peptide, start=1)
+            )
+            # A terminus's mass in pepXML is its group's and what it adds: the
+            # added mass is that less a hydrogen at N, a hydroxyl at C.
+            if nterm:
+                written = f"n[{float(nterm) - 1.007825:.4f}]" + written
+            if cterm:
+                written += f"c[{float(cterm) - 17.00274:.4f}]"
+            row["modified_peptide"] = (
+                f"{element.get('peptide_prev_aa') or '-'}.{written}."
+                f"{element.get('peptide_next_aa') or '-'}"
+            )
+            rows.append(row)
+            element.clear()
+
+        frame = pd.DataFrame(rows)
+        frame = (
+            frame[self._cols_to_load(frame.columns)] if len(frame.columns) else frame
+        )
+        # Attributes are text: a column of numbers is read as numbers.
+        for col in frame.columns:
+            numbers = pd.to_numeric(frame[col], errors="coerce")
+            if numbers.notna().sum() == frame[col].notna().sum():
+                frame[col] = numbers
+        self.logger.info(f"Loaded {len(frame)} search hits from pepXML.")
+        return frame
 
     # ---------------- TXT ----------------
 

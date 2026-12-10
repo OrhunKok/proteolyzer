@@ -156,3 +156,72 @@ def test_sage_s_lfq_table_is_recognised_as_text_and_as_parquet(tmp_path):
         data = Data(source=path, rename=False)
         assert data.input_type == "Sage", path
         assert len(data.load().frame) == rows
+
+
+PEPXML = """<?xml version="1.0" encoding="UTF-8"?>
+<msms_pipeline_analysis xmlns="http://regis-web.systemsbiology.net/pepXML">
+ <msms_run_summary base_name="/data/runs/run_01" raw_data=".mzML">
+ <search_summary base_name="/data/runs/run_01" search_engine="Comet" search_engine_version="2026.03 rev. 0">
+ </search_summary>
+ <spectrum_query spectrum="run_01.02196.02196.2" start_scan="2196" end_scan="2196"
+   precursor_neutral_mass="1102.488987" assumed_charge="2" index="1" retention_time_sec="547.9">
+  <search_result>
+   <search_hit hit_rank="1" peptide="RTMMEDFR" peptide_prev_aa="R" peptide_next_aa="Q"
+     protein="DECOY_sp|Q8JZQ9|EIF3B_MOUSE" num_tot_proteins="2" num_matched_ions="3" tot_num_ions="14"
+     calc_neutral_pep_mass="1100.474285" massdiff="2.014702">
+    <alternative_protein protein="sp|Q00000|OTHER_MOUSE"/>
+    <modification_info modified_peptide="RTMM[147]EDFR" mod_nterm_mass="43.018">
+     <mod_aminoacid_mass position="4" mass="147.035385" variable="15.994900" source="param"/>
+     <mod_aminoacid_mass position="2" mass="160.030649" static="57.021464"/>
+    </modification_info>
+    <search_score name="xcorr" value="0.5180"/>
+    <search_score name="deltacn" value="0.0656"/>
+    <search_score name="spscore" value="16.2"/>
+    <search_score name="sprank" value="8"/>
+    <search_score name="expect" value="1.09E+02"/>
+   </search_hit>
+  </search_result>
+ </spectrum_query>
+ </msms_run_summary>
+</msms_pipeline_analysis>
+"""
+
+
+def test_comet_s_pepxml_is_read_into_the_text_s_column_names(tmp_path):
+    path = tmp_path / "run_01.pep.xml"
+    path.write_text(PEPXML)
+
+    data = Data(source=path, rename=False)
+    assert data.input_type == "Comet"
+    row = data.load().frame.iloc[0]
+    assert row["scan"] == 2196 and row["charge"] == 2 and row["num"] == 1
+    assert (
+        row["e-value"] == 109.0
+        and row["xcorr"] == 0.518
+        and row["retention_time_sec"] == 547.9
+    )
+    assert (
+        row["exp_neutral_mass"] == 1102.488987
+        and row["calc_neutral_mass"] == 1100.474285
+    )
+    # A variable modification after its residue, a static one not, as the text writes it.
+    assert row["modified_peptide"] == "R.n[42.0102]RTMM[15.9949]EDFR.Q"
+    assert row["protein"] == "DECOY_sp|Q8JZQ9|EIF3B_MOUSE,sp|Q00000|OTHER_MOUSE"
+    assert row["base_name"] == "/data/runs/run_01"
+
+
+def test_a_pepxml_of_another_engine_is_not_comet_s(tmp_path):
+    path = tmp_path / "interact-run_01.pep.xml"
+    path.write_text(
+        PEPXML.replace('search_engine="Comet"', 'search_engine="X! Tandem"')
+    )
+
+    assert Data(source=path, rename=False).input_type == "Unknown"
+
+
+def test_comet_s_pepxml_is_recognised_from_a_stream_under_any_name():
+    stream = io.BytesIO(PEPXML.encode())
+    stream.name = "uploaded.xml"
+    data = Data(source=stream, rename=False)
+    assert data.input_type == "Comet"
+    assert len(data.load().frame) == 1
