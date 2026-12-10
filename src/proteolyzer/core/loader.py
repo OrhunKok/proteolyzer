@@ -20,7 +20,7 @@ import pyarrow.parquet as pq
 
 from .formats import Config
 from .logging import Logged
-from .models import Data
+from .models import Data, preamble_rows
 
 CONFIG = Config()
 
@@ -426,17 +426,21 @@ class DataLoader(Logged):
 
         self.logger.info(f"Loading {self.source} with delimiter '{delimiter}'")
         try:
+            # The lines before the header, which Comet writes one of.
+            skip = preamble_rows(self.source)
             # Peek at columns
-            df = pd.read_csv(self.source, delimiter=delimiter, nrows=0)
+            df = pd.read_csv(self.source, delimiter=delimiter, skiprows=skip, nrows=0)
             cols_to_load = self._cols_to_load(df.columns)
             self._rewind()
-            body = self._read_delimited(delimiter, cols_to_load)
-            return self._runs_as_written(body, delimiter)
+            body = self._read_delimited(delimiter, cols_to_load, skip)
+            return self._runs_as_written(body, delimiter, skip)
         except Exception as e:
             self.logger.error(f"Error loading CSV: {self.source}, {e}")
             raise
 
-    def _runs_as_written(self, df: pd.DataFrame, delimiter: str) -> pd.DataFrame:
+    def _runs_as_written(
+        self, df: pd.DataFrame, delimiter: str, skip: int = 0
+    ) -> pd.DataFrame:
         """Read again, as text, a column naming the run that was read as numbers.
 
         A parser infers a column's type from what it holds, so runs named only
@@ -455,6 +459,7 @@ class DataLoader(Logged):
         written = pd.read_csv(
             self.source,
             delimiter=delimiter,
+            skiprows=skip,
             usecols=numeric,
             dtype=str,
             na_values=GAP_TEXT,
@@ -474,7 +479,9 @@ class DataLoader(Logged):
         )
         return df
 
-    def _read_delimited(self, delimiter: str, cols_to_load: list) -> pd.DataFrame:
+    def _read_delimited(
+        self, delimiter: str, cols_to_load: list, skip: int = 0
+    ) -> pd.DataFrame:
         """Read the body, preferring pyarrow's multithreaded CSV reader.
 
         A search report is the largest thing proteolyzer reads, and on a
@@ -500,6 +507,7 @@ class DataLoader(Logged):
             return pd.read_csv(
                 self.source,
                 delimiter=delimiter,
+                skiprows=skip,
                 usecols=cols_to_load,
                 na_values=GAP_TEXT,
                 keep_default_na=False,
@@ -510,6 +518,7 @@ class DataLoader(Logged):
             df = pd.read_csv(
                 self.source,
                 delimiter=delimiter,
+                skiprows=skip,
                 usecols=cols_to_load,
                 engine="pyarrow",
                 na_values=GAP_TEXT,
@@ -532,6 +541,7 @@ class DataLoader(Logged):
         return pd.read_csv(
             self.source,
             delimiter=delimiter,
+            skiprows=skip,
             usecols=cols_to_load,
             na_values=GAP_TEXT,
             keep_default_na=False,
@@ -600,12 +610,14 @@ class DataLoader(Logged):
 
     def _load_parquet(self) -> pd.DataFrame:
         try:
-            schema = pq.ParquetFile(self.source).schema
-            cols_to_load = self._cols_to_load(schema.names)
+            # The top-level columns: the Parquet schema lists a nested
+            # column's leaves (a list's `element`) instead, as Sage's
+            # `reporter_ion_intensity` is written.
+            arrow = pq.ParquetFile(self.source).schema_arrow
+            cols_to_load = self._cols_to_load(arrow.names)
             self._rewind()
             # Dictionary-encoded, so a column of repeated text costs its
             # distinct values once rather than every row's string.
-            arrow = schema.to_arrow_schema()
             text_cols = [
                 name
                 for name in cols_to_load
@@ -625,6 +637,9 @@ class DataLoader(Logged):
         """Load a text file. Detect encoding and MIME type if Path."""
         if self.INPUT_TYPE == "MaxQuant":
             return self._load_csv()
+        # Tab-separated under a line the sniffer would be misled by.
+        if self.INPUT_TYPE == "Comet":
+            return self._load_csv(delimiter="\t")
 
         encoding = self._detect_encoding() if self.is_path else "utf-8"
 
