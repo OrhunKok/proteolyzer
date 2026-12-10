@@ -53,6 +53,16 @@ _PREAMBLES: tuple[str, ...] = tuple(
 )
 
 
+#: How much of a file's head is read for a format's HEAD_MARKER.
+_HEAD_BYTES = 64 * 1024
+
+
+def _marked(block: Any, head: str) -> bool:
+    """Whether a file's head contains `block`'s HEAD_MARKER."""
+    marker: str = getattr(block, "HEAD_MARKER", "") or ""
+    return bool(marker) and marker in head
+
+
 def preamble_rows(source: Any) -> int:
     """How many lines of a delimited file come before its header: 1 where its
     first line begins with a format's preamble (:data:`_PREAMBLES`), else 0.
@@ -290,6 +300,22 @@ class Data(BaseModel):
 
         return names
 
+    def peek_head(self) -> str:
+        """The first bytes of the source as text, or '' on any failure; a stream is put back at its start."""
+        try:
+            if self.is_path:
+                with open(self._path, "rb") as handle:
+                    head: Any = handle.read(_HEAD_BYTES)
+            else:
+                self._rewind()
+                head = cast(Any, self.source).read(_HEAD_BYTES)
+                self._rewind()
+        except Exception:
+            return ""
+        if isinstance(head, bytes):
+            head = head.decode("utf-8", "replace")
+        return head if isinstance(head, str) else ""
+
     @computed_field
     @cached_property
     def input_type(self) -> str:
@@ -345,6 +371,17 @@ class Data(BaseModel):
                         f"{self.file_name} identified as {matched[0]} by its "
                         "columns; its name matched no format."
                     )
+            # No columns to give, as an XML file has none: what its head says
+            # wrote it.
+            else:
+                head = self.peek_head()
+                found = [
+                    name
+                    for name in _ENGINES
+                    if self.file_extension in getattr(CONFIG, name).FILE_EXTENSIONS
+                    and _marked(getattr(CONFIG, name), head)
+                ]
+                matched = found if len(found) == 1 else []
 
         auto_type = matched[0] if matched else "Unknown"
 

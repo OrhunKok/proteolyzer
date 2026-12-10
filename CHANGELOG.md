@@ -8,6 +8,20 @@ with what to do about it, because two repositories depend on this one -- see the
 table in CLAUDE.md -- and the first they knew of the last rename was an
 ImportError.
 
+## v0.20.0
+
+### Added
+
+- **Comet's pepXML is read**, the output Comet writes unless told otherwise
+  (`output_pepxmlfile = 1`, `output_txtfile = 0`). A `.xml` with no name or
+  columns to go by is recognised by what its head contains, a block's
+  `HEAD_MARKER`: `search_engine="Comet"` in the `search_summary`, so MSFragger's
+  and X! Tandem's pepXML are not Comet's. It is read a `search_hit` a row into
+  the column names of Comet's text (`Config().Comet.PEPXML`), with
+  `modified_peptide` written as the text writes it and `base_name` the run of
+  each row. Comet writes a decoy hit's alternative proteins without its decoy
+  prefix, and `protein` keeps them as written.
+
 ## v0.19.0
 
 ### Added

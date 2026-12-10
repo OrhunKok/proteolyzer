@@ -81,6 +81,13 @@ the database there, and the header on the second line. A block says so with
 a first line that begins with any block's preamble (`models.preamble_rows`). A
 Comet table saved without that line is read as it is.
 
+Comet writes a pepXML of a run unless told otherwise, and an XML file has no
+columns to give. A block names what the head of its file contains in
+`HEAD_MARKER`, and a file that neither its name nor its columns placed is that
+block's where its first 64 kB contain the marker and the block lists its extension:
+Comet's is `search_engine="Comet"`, which its `search_summary` writes, so that a
+pepXML MSFragger or X! Tandem wrote is not taken for Comet's.
+
 Sage writes `results.sage` and `lfq`, each as text or, run with `--parquet`, as
 parquet, and the two serializations of `lfq` are different tables: the text is a
 row a precursor and a column of intensities a file, the parquet a row a precursor

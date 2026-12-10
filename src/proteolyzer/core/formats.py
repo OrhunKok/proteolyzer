@@ -263,21 +263,59 @@ class FragPipe:
 
 @dataclass(frozen=True)
 class Comet:
-    """Comet's tab-separated text output: one file a run, a row a peptide-spectrum match.
+    """Comet's output of a run: its tab-separated text, or its pepXML, a row a
+    peptide-spectrum match either way.
 
-    Comet names the file after the run it searched (``<run>.txt``), so there is
-    no name to list, and the table is recognised by its columns. Its first line
-    is not the header: it is ``CometVersion``, the run's path, the time and the
-    database, tab-separated (:attr:`PREAMBLE`), and the header is the second line.
-    The run is named only on that line and in the file's name; no column names
-    it. See ``docs/notes/recognising-a-format.md``.
+    Comet names the file after the run it searched (``<run>.txt``,
+    ``<run>.pep.xml``), so there is no name to list. The text is recognised by
+    its columns. Its first line is not the header: it is ``CometVersion``, the
+    run's path, the time and the database, tab-separated (:attr:`PREAMBLE`), and
+    the header is the second line; the run is named only on that line and in the
+    file's name. The pepXML, which Comet writes unless told otherwise, is
+    recognised by the search engine its ``search_summary`` names
+    (:attr:`HEAD_MARKER`) and read into the text's column names (:attr:`PEPXML`),
+    with the run of each row in ``base_name``. See
+    ``docs/notes/recognising-a-format.md``.
     """
 
     #: None: the file is named after the run.
     FILES: list[str] = field(default_factory=list)
-    FILE_EXTENSIONS: list[str] = field(default_factory=lambda: [".txt"])
+    FILE_EXTENSIONS: list[str] = field(default_factory=lambda: [".txt", ".xml"])
     #: What the line before the header begins with.
     PREAMBLE: str = "CometVersion"
+    #: What the head of a file Comet wrote contains where it has no columns to
+    #: give: the search engine a pepXML's ``search_summary`` names. Other
+    #: engines write pepXML too (MSFragger, X!Tandem), naming themselves there.
+    HEAD_MARKER: str = 'search_engine="Comet"'
+    #: The pepXML's attributes of a ``spectrum_query`` ("query") and of a
+    #: ``search_hit`` ("hit"), and its ``search_score`` names ("score"), each
+    #: under the name the text gives the same column.
+    PEPXML: dict[str, dict[str, str]] = field(
+        default_factory=lambda: {
+            "query": {
+                "start_scan": "scan",
+                "assumed_charge": "charge",
+                "precursor_neutral_mass": "exp_neutral_mass",
+                "retention_time_sec": "retention_time_sec",
+            },
+            "hit": {
+                "hit_rank": "num",
+                "peptide": "plain_peptide",
+                "protein": "protein",
+                "num_tot_proteins": "protein_count",
+                "num_matched_ions": "ions_matched",
+                "tot_num_ions": "ions_total",
+                "calc_neutral_pep_mass": "calc_neutral_mass",
+            },
+            "score": {
+                "xcorr": "xcorr",
+                "deltacn": "delta_cn",
+                "spscore": "sp_score",
+                "sprank": "sp_rank",
+                "expect": "e-value",
+            },
+        }
+    )
     #: Comet's scores and its counts of the fragment ions matched. `scan`,
     #: `charge` and `protein` are left out, being too plain to be Comet's alone.
     COLUMN_SIGNATURE: frozenset[str] = field(
